@@ -66,6 +66,7 @@ function stopBackgroundTimerChecker() {
 // SIMPLE CONNECTION SYSTEM
 // ============================================
 let connectedSerialPort = null;
+const wifiCapablePorts = new WeakSet();
 let connectedDeviceName = '';
 let portReader = null;
 let textDecoder = new TextDecoderStream();
@@ -113,6 +114,7 @@ function updateFirmwareNotice(isConnected) {
 }
 
 async function waitForPong(port, timeout) {
+    wifiCapablePorts.delete(port);
     let reader = null;
     let timeoutId = null;
     
@@ -140,6 +142,7 @@ async function waitForPong(port, timeout) {
             buffer = lines.pop() || '';
             
             for (const line of lines) {
+                if (line.trim() === 'DECK_WIFI:1') wifiCapablePorts.add(port);
                 const fw = /^DECK_FW_VERSION:(\d{1,9}\.\d{1,9}\.\d{1,9})$/.exec(line.trim());
                 if (fw) version = fw[1];
                 if (line.startsWith('PONG_DECK:')) {
@@ -2085,6 +2088,10 @@ function executeButtonAction(pageIdx, btnIdx) {
 // SERIAL MESSAGE HANDLER
 // ============================================
 function handleSerialMessage(line) {
+    if (line === 'WIFI_SAVED' || line === 'WIFI_ERROR') {
+        if (!connectedSerialPort?.wifi) wifiReply?.(line === 'WIFI_SAVED');
+        return;
+    }
     if (!line || line.length === 0) return;
     
     studio.observe(line);
@@ -2484,7 +2491,7 @@ async function connectToDevice(port) {
             return false;
         }
     } catch (e) {
-        console.error('[Serial] Connect error:', e.message);
+        if (!port.wifi) console.error('[Serial] Connect error:', e.message);
         if (opened) await safeClosePort(port);
         return false;
     }
@@ -2636,6 +2643,7 @@ async function chooseDeckPort() {
     selectingPort = true;
     try {
         if (connectedSerialPort) {
+            if (connectedSerialPort.wifi) wifiPaused = true;
             await disconnectSerial();
             return;
         }
@@ -7735,6 +7743,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 });
 
 async function uploadConfigViaUsb() {
+    if (selectingPort) return;
     // --- CONCURRENT UPLOAD PROTECTION ---
     if (isUploading) {
         console.warn('[Upload] Already uploading, ignoring request');
@@ -7860,16 +7869,15 @@ async function uploadConfigViaUsb() {
                 portReader = null;
             }
             
-            // Close port completely
-            try {
-                await portToUse.close();
-            } catch (e) { console.warn('Port close:', e.message); }
-            
-            // Small delay
-            await new Promise(r => setTimeout(r, 200));
-            
-            // Reopen port fresh
-            await portToUse.open({ baudRate: 115200 });
+            if (portToUse.wifi) {
+                // Keep the authenticated session while handing the stream to the uploader.
+                portToUse.resetReader();
+            } else {
+                try { await portToUse.close(); }
+                catch (e) { console.warn('Port close:', e.message); }
+                await new Promise(r => setTimeout(r, 200));
+                await portToUse.open({ baudRate: 115200 });
+            }
         } else {
             // New port - just open it
             if (!portToUse.readable) await portToUse.open({ baudRate: 115200 });
@@ -8009,7 +8017,15 @@ async function uploadConfigViaUsb() {
         statusEl.classList.add('error');
     } finally {
         // --- CHANGE HERE: Reset port only if upload started ---
-        if (isUploadStarted) {
+        if (isUploadStarted && portToUse.wifi) {
+            // A reboot drops TCP. Discovery will reconnect after the deck rejoins the LAN.
+            try { writer?.releaseLock(); } catch {}
+            try { await uploadReader?.cancel(); uploadReader?.releaseLock(); } catch {}
+            await portToUse.close();
+            forceDisconnect();
+            isEspReady = true;
+            pendingSerialCommands.length = 0;
+        } else if (isUploadStarted) {
             if (writer) try { writer.releaseLock(); } catch (e) { }
             if (uploadReader) try { uploadReader.releaseLock(); } catch (e) { }
 
@@ -8195,24 +8211,12 @@ window.setCloseAction = function (action) {
 // Scales everything proportionally when window shrinks.
 
 function fitToWindow() {
-    // Original dimensions design is based on (your values in main.js)
-    const baseWidth = 1200;
-    const baseHeight = 1200;
+    const zoom = Math.min(window.innerWidth / 1400, window.innerHeight / 1200);
+    if (zoom <= 0) return;
 
-    // Current window dimensions
-    const currentWidth = window.innerWidth;
-    const currentHeight = window.innerHeight;
-
-    // Calculate ratio for both width and height
-    const widthRatio = currentWidth / baseWidth;
-    const heightRatio = currentHeight / baseHeight;
-
-    // Use whichever ratio is smaller (So no overflow, "fit" logic)
-    // If you want only width-based, use 'widthRatio' directly.
-    const newZoom = Math.min(widthRatio, heightRatio);
-
-    // Apply zoom level
-    document.body.style.zoom = newZoom;
+    // CSS zoom also scales viewport units. Size the grid in unzoomed pixels.
+    document.body.style.zoom = zoom;
+    document.body.style.setProperty('--layout-height', window.innerHeight / zoom + 'px');
 }
 
 // 1. Run when application opens
@@ -8417,7 +8421,8 @@ function updateConnectionUI(isConnected, deviceName = "") {
         // 3. O da yoksa "Smart Deck" varsayılanını kullan.
         const finalName = deviceName || connectedDeviceName || "Smart Deck";
 
-        statusEl.textContent = t('connection.connected', { deviceName: finalName });
+        statusEl.textContent = t('connection.connected', { deviceName: finalName }) +
+            (connectedSerialPort?.wifi ? ' · Wi-Fi' : '');
         statusEl.className = "conn-connected";
         dotEl.className = "status-dot connected";
 

@@ -6,3 +6,12 @@
 .main-header h1.brand-lockup{align-items:center;gap:9px;font-family:Inter,"Segoe UI",sans-serif;font-size:26px;font-weight:800;letter-spacing:-1.25px;line-height:1.1;color:#f5f5f6}.project-footer{box-sizing:border-box;max-width:1440px;margin:0 auto;padding:4px 18px 14px;text-align:right}.project-footer a,.about-links a{font:600 13px "Segoe UI",sans-serif;color:#babac1;text-decoration:none}.project-footer a:hover,.about-links a:hover{color:white;text-decoration:underline}.about-links{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:15px;padding-bottom:14px;border-bottom:1px solid #343438}.about-links a{padding:8px 13px;background:#262628;border:1px solid #39393d;border-radius:8px}.about-links a:first-child{color:white;background:#293544}
 .project-footer{text-align:center;color:#95959b;font:12px/1.5 "Segoe UI",sans-serif;padding:10px 18px 16px}.project-footer a{color:#c4c4c9;font-size:inherit}
 .brand-line{display:inline-flex;align-items:baseline;gap:6px;white-space:nowrap}.brand-credit{color:#a3a3a7;font:500 11px/1 "Segoe UI",sans-serif;letter-spacing:0}.brand-credit a,.brand-credit a:visited,.brand-credit a:hover{color:inherit;text-decoration:none}.brand-credit a:focus-visible{outline:1px solid currentColor;outline-offset:2px}.version-line{margin-right:auto;gap:4px}.version-line .brand-credit{font-size:10px}.version-line .app-version-text{margin:0}.connection-bar-wrapper{grid-template-columns:minmax(0,1fr) auto}.right-box{gap:8px;padding-inline:14px}.right-box #firmwareNotice:not([hidden]){max-width:16em;white-space:normal}@media(max-width:640px){.connection-bar-wrapper{grid-template-columns:minmax(0,1fr);height:auto}.connection-bar-wrapper .conn-box{min-height:44px}.right-box{flex-wrap:wrap}}
+
+#wifiPanel{background:#171717;color:var(--text);border:1px solid #38383b;border-radius:16px;width:min(460px,85vw);padding:24px}
+#wifiPanel::backdrop{background:#0009}
+#wifiPanel label,#wifiForm{display:grid;gap:8px}
+#wifiForm{gap:16px}
+#wifiPanel input{box-sizing:border-box;width:100%}
+#wifiPanel p{line-height:1.5;color:#ccc}
+#wifiPanel .studio-actions{flex-wrap:wrap}
+#wifiButton{white-space:nowrap;padding:5px 10px}

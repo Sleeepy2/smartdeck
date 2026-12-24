@@ -22,6 +22,19 @@ const { productName } = require('./package.json');
 const fs = require('fs');
 const { spawn } = require('child_process');
 
+// Keep the pairing key separate from deck exports and renderer storage.
+const { safeStorage } = require('electron/main');
+ipcMain.handle('deckWifi:key', (_event, action, key) => {
+  const file = path.join(app.getPath('userData'), 'deck-wifi.key');
+  if (action === 'forget') return fs.rmSync(file, { force: true });
+  if (action === 'load' && !fs.existsSync(file)) return null;
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('Secure key storage unavailable');
+  if (action === 'load') return safeStorage.decryptString(fs.readFileSync(file));
+  if (action === 'save' && /^[a-f0-9]{64}$/.test(key)) {
+    fs.writeFileSync(file, safeStorage.encryptString(key), { mode: 0o600 });
+  }
+});
+
 // Active window detection
 let activeWin = null;
 (async () => {

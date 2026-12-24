@@ -36,6 +36,31 @@ const safeShell = {
 };
 
 try {
+  const wifi = require('./deck-wifi');
+  let wifiSession, pendingKey;
+  const keyStore = (action, key) => ipcRenderer.invoke('deckWifi:key', action, key);
+  contextBridge.exposeInMainWorld('deckNetwork', {
+    paired: async () => !!(await keyStore('load')),
+    prepare: async () => {
+      const key = require('node:crypto').randomBytes(32).toString('hex');
+      await keyStore('load');
+      pendingKey = key;
+      return key;
+    },
+    commit: async forget => {
+      if (forget) await keyStore('forget');
+      else await keyStore('save', pendingKey);
+      pendingKey = null;
+    },
+    open: async (receive, lost) => {
+      const key = await keyStore('load');
+      if (!key) throw new Error('Pair over USB first');
+      wifiSession = await wifi.connect(Buffer.from(key, 'hex'), receive, lost);
+    },
+    send: bytes => wifiSession.send(bytes),
+    close: () => wifiSession?.close()
+  });
+  window.addEventListener('beforeunload', () => wifiSession?.close());
   contextBridge.exposeInMainWorld('electronAPI', {
     shell: safeShell,  // Use wrapped shell instead of direct shell
     path: path,

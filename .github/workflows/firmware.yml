@@ -8,6 +8,7 @@ on:
       - 'tools/build_firmware.py'
       - 'tools/smoke_windows.cjs'
       - 'tools/test_studio.cjs'
+      - 'tools/test_wifi.cjs'
       - '.github/workflows/firmware.yml'
 permissions:
   contents: read
@@ -85,6 +86,8 @@ jobs:
           Copy-Item "$assets/nircmd.exe","$assets/nircmdc.exe","$assets/NirCmd.chm" desktop/assets
       - name: Test Studio controls and AE bridge
         run: node tools/test_studio.cjs
+      - name: Test deck Wi-Fi and USB fallback
+        run: node tools/test_wifi.cjs
       - name: Build Windows installer
         working-directory: desktop
         run: |

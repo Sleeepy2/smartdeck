@@ -1,8 +1,3 @@
-/* * OZAN'S WEB DECK - v4.0 (Serial and ESP-NOW Mode)
- * * This version does not include Wi-Fi and BLE. Communication is done via USB Serial Port
- * or ESP-NOW (Dongle Mode).
- * */
-
 #include "config.h"
 #include "firmware_version.h"
 
@@ -12,7 +7,6 @@ uint8_t receiver_mac[] = RECEIVER_MAC;
 #include <TAMC_GT911.h>
 
 // --- REMOVED: <BleKeyboard.h> ---
-// --- REMOVED: <WiFi.h>, <AsyncTCP.h>, <ESPAsyncWebServer.h>, <ESPmDNS.h> ---
 
 #include <vector>
 #include <map>
@@ -115,7 +109,17 @@ int knob_tail_length = 5;
 uint8_t led_brightness = 255;  // LED brightness (0-255)
 
 
-// --- CONDITIONAL LIBRARY INCLUSION (Only for Dongle Mode) ---
+#if defined(ESP32_JC8048W550) && DONGLE_MODE == 0
+#define DECK_WIFI
+#include "deck_wifi.h"
+DeckWifi deckWifi;
+Stream &deckLink() {
+  if (deckWifi.connected()) return deckWifi;
+  return Serial;
+}
+#else
+Stream &deckLink() { return Serial; }
+#endif
 #if DONGLE_MODE == 1
 #include <WiFi.h>  // Required for ESP-NOW
 #include <esp_now.h>
@@ -247,8 +251,8 @@ void send_pc_command(int page, int index) {
   // Send via ESP-NOW
   esp_now_send(receiver_mac, (uint8_t*)command, strlen(command) + 1);
 #else
-  // Send via USB Serial
-  Serial.printf("%s", command);
+  // Send via the active host connection
+  deckLink().printf("%s", command);
 #endif
 }
 // *** NEW: Brightness Adjustment Function ***
@@ -313,7 +317,7 @@ void update_activity() {
     gfx->fillScreen(BLACK);
     set_brightness(current_brightness);
     draw_page(current_page);
-    Serial.println("[Deep Sleep] Woke up from deep sleep");
+    deckLink().println("[Deep Sleep] Woke up from deep sleep");
     return;
   }
 
@@ -352,7 +356,7 @@ void check_sleep_mode() {
       strip.clear();
       strip.show();
 
-      Serial.println("[Deep Sleep] Entered deep sleep mode");
+      deckLink().println("[Deep Sleep] Entered deep sleep mode");
       return;
     }
   }
@@ -433,7 +437,7 @@ void check_sleep_mode() {
 
     // Request time from PC if not initialized
     if (!clock_initialized) {
-      Serial.println("GET_TIME");
+      deckLink().println("GET_TIME");
     }
 
     // Dim the screen
@@ -933,7 +937,7 @@ void cleanUnusedIcons() {
 bool saveConfigToSD() {
   File file = deckStorage.open("/esp_config.json", FILE_WRITE);
   if (!file) {
-    Serial.println("ERR: Failed to open esp_config.json for writing");
+    deckLink().println("ERR: Failed to open esp_config.json for writing");
     return false;
   }
 
@@ -943,18 +947,33 @@ bool saveConfigToSD() {
   if (bytesWritten > 0) {
     return true;
   } else {
-    Serial.println("ERR: Failed to write config to SD");
+    deckLink().println("ERR: Failed to write config to SD");
     return false;
   }
 }
 
 /* --- REMOVED: rmdirRecursive and wipeSDCard functions removed --- */
-/* --- REMOVED: initWiFi, initAPWebServer, onSaveWifi, initWebServer functions removed --- */
 
 
 // *** NEW: USB CONFIGURATION UPLOAD (Remains the same) ***
-void handleUsbUpload() {
-  Serial.println("READY");
+// FAT cannot rename over an existing file. Keep the previous copy until
+// the complete replacement has been received and closed.
+bool commitDeckUpload(const char *temp, const String &filename) {
+  const char *backup = "/.deck-previous";
+  if (filename == temp || filename == backup) return false;
+  if (!deckStorage.exists(filename)) return deckStorage.rename(temp, filename.c_str());
+  if (deckStorage.exists(backup) && !deckStorage.remove(backup)) return false;
+  if (!deckStorage.rename(filename.c_str(), backup)) return false;
+  if (deckStorage.rename(temp, filename.c_str())) {
+    deckStorage.remove(backup);
+    return true;
+  }
+  deckStorage.rename(backup, filename.c_str());
+  return false;
+}
+
+void handleUsbUpload(Stream &transfer) {
+  transfer.println("READY");
 
   File usbUploadFile;
   bool in_upload = true;
@@ -962,16 +981,19 @@ void handleUsbUpload() {
 
   // (Previous USB upload logic remains the same)
   while (in_upload) {
+#ifdef DECK_WIFI
+    if (&transfer == &deckWifi && !deckWifi.connected()) return;
+#endif
 
     // 60 second general timeout
     if (millis() - uploadStartTime > 60000) {
-      Serial.println("ERR_TIMEOUT");
+      transfer.println("ERR_TIMEOUT");
       in_upload = false;
       break;
     }
 
-    if (Serial.available() > 0) {
-      String cmd = Serial.readStringUntil('\n');
+    if (transfer.available() > 0) {
+      String cmd = transfer.readStringUntil('\n');
       cmd.trim();
       uploadStartTime = millis();  // Reset timeout on each command
 
@@ -980,27 +1002,24 @@ void handleUsbUpload() {
         int secondColon = cmd.indexOf(':', firstColon + 1);
 
         if (firstColon == -1 || secondColon == -1) {
-          Serial.println("ERR_CMD_FORMAT");
+          transfer.println("ERR_CMD_FORMAT");
           continue;
         }
 
         String filename = "/" + cmd.substring(firstColon + 1, secondColon);
         long fileSize = cmd.substring(secondColon + 1).toInt();
 
-        if (fileSize == 0) {
-          Serial.println("ERR_FILE_SIZE");
+        if (fileSize <= 0) {
+          transfer.println("ERR_FILE_SIZE");
           continue;
         }
 
-        if (deckStorage.exists(filename)) {
-          deckStorage.remove(filename);
-        }
-
-        usbUploadFile = deckStorage.open(filename, FILE_WRITE);
+        const char *temp = "/.deck-upload";
+        usbUploadFile = deckStorage.open(temp, FILE_WRITE);
         if (!usbUploadFile) {
-          Serial.println("ERR_FILE_CREATE");
+          transfer.println("ERR_FILE_CREATE");
         } else {
-          Serial.println("OK_FILE");
+          transfer.println("OK_FILE");
 
           long remaining = fileSize;
           unsigned long lastDataTime = millis();
@@ -1008,21 +1027,24 @@ void handleUsbUpload() {
           byte buffer[512];                          // Read in chunks for better performance
 
           while (remaining > 0) {
-            int available = Serial.available();
+            int available = transfer.available();
+#ifdef DECK_WIFI
+            if (&transfer == &deckWifi && !deckWifi.connected()) break;
+#endif
             if (available > 0) {
               // Read as much as we can, up to buffer size or remaining bytes
               int toRead = min((long)available, min((long)sizeof(buffer), remaining));
-              int bytesRead = Serial.readBytes(buffer, toRead);
+              int bytesRead = transfer.readBytes(buffer, toRead);
 
               if (bytesRead > 0) {
-                usbUploadFile.write(buffer, bytesRead);
+                if (usbUploadFile.write(buffer, bytesRead) != (size_t)bytesRead) break;
                 remaining -= bytesRead;
                 lastDataTime = millis();  // Reset timeout
               }
             } else {
               // No data available, check timeout
               if (millis() - lastDataTime > DATA_TIMEOUT) {
-                Serial.println("ERR_DATA_TIMEOUT");
+                transfer.println("ERR_DATA_TIMEOUT");
                 break;
               }
               yield();  // Feed watchdog
@@ -1030,22 +1052,24 @@ void handleUsbUpload() {
           }
 
           usbUploadFile.close();
-          if (remaining == 0) {
-            Serial.println("OK_DATA");
+          if (remaining == 0 && commitDeckUpload(temp, filename)) {
+            transfer.println("OK_DATA");
           } else {
-            Serial.printf("ERR_DATA_INCOMPLETE:%ld\n", remaining);
+            deckStorage.remove(temp);
+            transfer.printf("ERR_DATA_INCOMPLETE:%ld\n", remaining);
+            return;
           }
         }
       } else if (cmd == "END_UPLOAD") {
         in_upload = false;
       } else {
-        Serial.println("ERR_UNKNOWN_CMD");
+        transfer.println("ERR_UNKNOWN_CMD");
       }
     }
     delay(1);
   }
 
-  Serial.println("DONE_REBOOT");
+  transfer.println("DONE_REBOOT");
   delay(100);
 
   File file = deckStorage.open("/esp_config.json", FILE_READ);
@@ -1063,7 +1087,7 @@ void handleUsbUpload() {
   } else {
   }
 
-  Serial.println("Rebooting...");
+  deckLink().println("Rebooting...");
   delay(500);
   ESP.restart();
 }
@@ -1096,7 +1120,7 @@ void checkAllRunningTimers() {
     // Timer finished on another page!
     if (remaining_sec < 0) {
       // Send TIMER_DONE to PC
-      Serial.printf("TIMER_DONE:%d:%d\n", page, idx);
+      deckLink().printf("TIMER_DONE:%d:%d\n", page, idx);
 
       // Add to finished_timers for tracking (with duration for reset)
       FinishedTimerInfo info;
@@ -1126,7 +1150,7 @@ void checkAllRunningTimers() {
 
     if (now - kv.second.finishTime > 2000) {
       // Send reset notification to PC with original duration
-      Serial.printf("TIMER_UPDATE:%d:%d:2:%d\n", page, idx, kv.second.duration);
+      deckLink().printf("TIMER_UPDATE:%d:%d:2:%d\n", page, idx, kv.second.duration);
       resetKeys.push_back(kv.first);
     }
   }
@@ -1165,7 +1189,7 @@ void checkActiveTimers() {
         running_timers.erase(timerKey);
 
         // Notify PC: Time's Up!
-        Serial.printf("TIMER_DONE:%d:%d\n", current_page, i);
+        deckLink().printf("TIMER_DONE:%d:%d\n", current_page, i);
 
         // Visual Effects: Red BG
         gfx->fillRoundRect(button.x, button.y, button.w, button.h, CORNER_RADIUS, 0xF800);
@@ -1244,7 +1268,7 @@ void checkActiveTimers() {
 
         // --- NEWLY ADDED SECTION: Notify PC of Reset ---
         // State 2 = RESET
-        Serial.printf("TIMER_UPDATE:%d:%d:2:%d\n", current_page, i, timer.duration);
+        deckLink().printf("TIMER_UPDATE:%d:%d:2:%d\n", current_page, i, timer.duration);
         // -------------------------------------------------
 
         continue;
@@ -1398,10 +1422,10 @@ void draw_single_button(int btn_index) {
           jpegInfo.radius = radius;
           TJpgDec.drawFsJpg(0, 0, fileToDraw.c_str(), deckStorage);
         } else {
-          Serial.printf("ERR: JPG size 0 for %s\n", fileToDraw.c_str());
+          deckLink().printf("ERR: JPG size 0 for %s\n", fileToDraw.c_str());
         }
       } else {
-        Serial.printf("ERR: File not found -> %s\n", fileToDraw.c_str());
+        deckLink().printf("ERR: File not found -> %s\n", fileToDraw.c_str());
         gfx->setTextColor(0xFFFF);
         gfx->setCursor(x_pos + 5, y_pos + 5);
         gfx->print("!");
@@ -1489,7 +1513,7 @@ void draw_page(int page_index) {
 
   JsonArray pages_array = doc["pages"];
   if (page_index >= pages_array.size()) {
-    Serial.printf("Error: Page index %d is out of bounds!\n", page_index);
+    deckLink().printf("Error: Page index %d is out of bounds!\n", page_index);
     return;
   }
 
@@ -1751,8 +1775,12 @@ void draw_page(int page_index) {
 // --- SETUP FUNCTION ---
 void setup() {
   Serial.begin(115200);
+#ifdef DECK_WIFI
+  Serial.setTimeout(150);
+#else
   Serial.setTimeout(10);
-  Serial.println("Starting Setup (v4.0 - Serial/ESP-NOW Only)...");
+#endif
+  Serial.println("Starting SmartDeck...");
 
 
 
@@ -1916,6 +1944,9 @@ void setup() {
     Serial.println("Initial page drawn. Setup done.");
   }
 
+#ifdef DECK_WIFI
+  deckWifi.begin();
+#endif
   Serial.println("SETUP_DONE");
   update_activity();
 }
@@ -1929,6 +1960,10 @@ const int TOUCH_INTERVAL = 10;            // Poll touch every 10ms
 unsigned long last_valid_touch_time = 0;  // Debounce for touch
 
 void loop() {
+#ifdef DECK_WIFI
+  deckWifi.poll();
+  if (Serial.available() && deckWifi.connected()) deckWifi.stopPeer(); // Physical USB takes priority.
+#endif
   unsigned long currentMillis = millis();
 
   // ============================================================
@@ -2074,7 +2109,7 @@ void loop() {
     // Minimal gürültü filtresi - sadece 3 birimden fazla hareket varsa gönder
     if (abs(delta) > 3) {
       update_activity();
-      Serial.printf("KNOB_RAW:%d\n", rawAngle);
+      deckLink().printf("KNOB_RAW:%d\n", rawAngle);
       knob_old_angle = rawAngle;
     }
   }
@@ -2082,8 +2117,21 @@ void loop() {
   // ============================================================
   // 2. SERİ PORT KOMUTLARI (PC'den Gelenler)
   // ============================================================
-  if (Serial.available() > 0) {
-    String command = Serial.readStringUntil('\n');
+  if (deckLink().available() > 0) {
+    Stream &source = deckLink();
+    String command = source.readStringUntil('\n');
+#ifdef DECK_WIFI
+    if (&source == &deckWifi && !deckWifi.connected()) return;
+    if (&source == &Serial && (command.startsWith("WIFI_SET:") || command == "WIFI_FORGET")) {
+      if (deckWifi.configure(command)) {
+        Serial.println("WIFI_SAVED");
+        Serial.flush();
+        delay(150);
+        ESP.restart();
+      } else Serial.println("WIFI_ERROR");
+      return;
+    }
+#endif
     command.trim();
 
     if (command.length() > 0) {
@@ -2093,7 +2141,7 @@ void loop() {
         int val = command.substring(15).toInt();
         set_brightness(val);
         preferences.putInt("bright", val);
-        Serial.printf("Brightness set to %d%%\n", val);
+        deckLink().printf("Brightness set to %d%%\n", val);
         update_activity();
       }
 
@@ -2128,12 +2176,12 @@ void loop() {
                 draw_page(current_page);  // rebuilds current_buttons, timers, counters, toggles
               }
 
-              Serial.println("BTN_SWAPPED_OK");
+              deckLink().println("BTN_SWAPPED_OK");
             } else {
-              Serial.println("BTN_SWAPPED_FAIL");
+              deckLink().println("BTN_SWAPPED_FAIL");
             }
           } else {
-            Serial.println("BTN_SWAPPED_FAIL");
+            deckLink().println("BTN_SWAPPED_FAIL");
           }
         }
 
@@ -2151,13 +2199,13 @@ void loop() {
           preferences.putBool("sleep_on", true);
           preferences.putInt("sleep_min", mins);
 
-          Serial.printf("Sleep enabled: %d min (Timeout: %lu ms)\n", mins, sleep_timeout_ms);
+          deckLink().printf("Sleep enabled: %d min (Timeout: %lu ms)\n", mins, sleep_timeout_ms);
         } else {
           sleep_enabled = false;
           deep_sleep_enabled = false;  // Also disable deep sleep
           preferences.putBool("sleep_on", false);
           update_activity();
-          Serial.println("Sleep disabled");
+          deckLink().println("Sleep disabled");
         }
         update_activity();  // Reset activity timer
       }
@@ -2172,7 +2220,7 @@ void loop() {
           preferences.putBool("deep_sleep_on", true);
           preferences.putInt("deep_sleep_min", mins);
 
-          Serial.printf("Deep Sleep enabled: %d min after dim\n", mins);
+          deckLink().printf("Deep Sleep enabled: %d min after dim\n", mins);
         } else {
           deep_sleep_enabled = false;
           preferences.putBool("deep_sleep_on", false);
@@ -2181,7 +2229,7 @@ void loop() {
           if (is_deep_sleeping) {
             update_activity();
           }
-          Serial.println("Deep Sleep disabled");
+          deckLink().println("Deep Sleep disabled");
         }
       }
 
@@ -2231,7 +2279,7 @@ void loop() {
         fade_color_b = 0;
 
         preferences.putInt("dim_led_anim", dim_led_animation);
-        Serial.printf("Dim LED animation set to: %s (%d)\n", anim.c_str(), dim_led_animation);
+        deckLink().printf("Dim LED animation set to: %s (%d)\n", anim.c_str(), dim_led_animation);
 
         // İlk kareyi manuel çiz (Siyah ekran kalmasın diye)
         if (is_sleeping && dim_led_animation > 0) {
@@ -2283,7 +2331,7 @@ void loop() {
 
           weather_available = true;
 
-          Serial.printf("Weather updated: %d° (code=%d, day=%d, celsius=%d, desc=%s, city=%s)\n",
+          deckLink().printf("Weather updated: %d° (code=%d, day=%d, celsius=%d, desc=%s, city=%s)\n",
                         weather_temp, weather_code, weather_is_day, weather_is_celsius, weather_description, weather_city);
 
           // If currently sleeping, refresh the display
@@ -2295,24 +2343,27 @@ void loop() {
 
       // --- Other Commands ---
       else if (command.equals("PING_DECK")) {
-        Serial.println("DECK_FW_VERSION:" SMARTDECK_FIRMWARE_VERSION);
-        Serial.print("PONG_DECK:");
-        Serial.println(DEVICE_NAME);
+#ifdef DECK_WIFI
+        if (&source == &Serial) Serial.println("DECK_WIFI:1");
+#endif
+        deckLink().println("DECK_FW_VERSION:" SMARTDECK_FIRMWARE_VERSION);
+        deckLink().print("PONG_DECK:");
+        deckLink().println(DEVICE_NAME);
         update_activity();
       } else if (command.equals("START_UPLOAD")) {
-        handleUsbUpload();
+        handleUsbUpload(deckLink());
         update_activity();
       } else if (command.equals("GET_SYNC")) {
-        Serial.printf("SYNC_PAGE:%d\n", current_page);
-        Serial.printf("KNOB_RAW:%d\n", as5600.readAngle());
+        deckLink().printf("SYNC_PAGE:%d\n", current_page);
+        deckLink().printf("KNOB_RAW:%d\n", as5600.readAngle());
         if (current_buttons.size() == current_toggles.size()) {
           for (int i = 0; i < current_buttons.size(); i++) {
             if (current_buttons[i].defined && current_buttons[i].action == "toggle") {
               int stateVal = current_toggles[i].state ? 1 : 0;
-              Serial.printf("SYNC_STATE:%d:%d\n", i, stateVal);
+              deckLink().printf("SYNC_STATE:%d:%d\n", i, stateVal);
             } else if (current_buttons[i].defined && current_buttons[i].action == "counter") {
               long val = current_counters[i].currentValue;
-              Serial.printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, i, val);
+              deckLink().printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, i, val);
             }
           }
         }
@@ -2327,7 +2378,7 @@ void loop() {
             unsigned long elapsed_ms = millis() - timer.startTime;
             long remaining = timer.duration - (elapsed_ms / 1000);
             if (remaining > 0) {
-              Serial.printf("TIMER_UPDATE:%d:%d:1:%ld\n", page, idx, remaining);
+              deckLink().printf("TIMER_UPDATE:%d:%d:1:%ld\n", page, idx, remaining);
             }
           }
         }
@@ -2360,7 +2411,7 @@ void loop() {
         preferences.putInt("k_b", knob_b);
         preferences.putInt("k_tail", knob_tail_length);
 
-        Serial.println("KNOB_CONFIG_UPDATED");
+        deckLink().println("KNOB_CONFIG_UPDATED");
         update_activity();  // Wake on setting change
       }
     }
@@ -2374,7 +2425,7 @@ void loop() {
       strip.setBrightness(led_brightness);
       strip.show();
       preferences.putInt("led_br", led_brightness);
-      Serial.println("LED_BRIGHTNESS_SET");
+      deckLink().println("LED_BRIGHTNESS_SET");
       update_activity();
     }
 
@@ -2425,7 +2476,7 @@ void loop() {
         // Redraw screen
         draw_page(current_page);
 
-        Serial.println("THEME_UPDATED");
+        deckLink().println("THEME_UPDATED");
         update_activity();
       }
     }
@@ -2458,9 +2509,9 @@ void loop() {
           // Redraw button
           draw_single_button(btnIndex);
 
-          Serial.printf("TIMER_SET:%d:%d:%d\n", page, btnIndex, duration);
+          deckLink().printf("TIMER_SET:%d:%d:%d\n", page, btnIndex, duration);
         } else {
-          Serial.printf("TIMER_SET_ERROR:invalid_page_or_index\n");
+          deckLink().printf("TIMER_SET_ERROR:invalid_page_or_index\n");
         }
         update_activity();
       }
@@ -2468,31 +2519,31 @@ void loop() {
 
     // --- NEW: DEV_RESET - Restart ESP32 ---
     if (command.equals("DEV_RESET")) {
-      Serial.println("DEV_RESET_OK");
+      deckLink().println("DEV_RESET_OK");
       delay(100);
       ESP.restart();
     }
 
     // --- NEW: DEV_INFO - Get device info ---
     if (command.equals("DEV_INFO")) {
-      Serial.println("=== ESP32 Info ===");
+      deckLink().println("=== ESP32 Info ===");
       yield();  // Feed watchdog
 
-      Serial.printf("Heap: %d KB free\n", ESP.getFreeHeap() / 1024);
+      deckLink().printf("Heap: %d KB free\n", ESP.getFreeHeap() / 1024);
       yield();
 
-      Serial.printf("CPU: %d MHz, %s\n", ESP.getCpuFreqMHz(), ESP.getChipModel());
+      deckLink().printf("CPU: %d MHz, %s\n", ESP.getCpuFreqMHz(), ESP.getChipModel());
       yield();
 
       unsigned long sec = millis() / 1000;
-      Serial.printf("Uptime: %02lu:%02lu:%02lu\n", sec / 3600, (sec % 3600) / 60, sec % 60);
+      deckLink().printf("Uptime: %02lu:%02lu:%02lu\n", sec / 3600, (sec % 3600) / 60, sec % 60);
       yield();
 
-      Serial.printf("SD: %s\n", deckStorage.cardType() != CARD_NONE ? "OK" : "NONE");
+      deckLink().printf("SD: %s\n", deckStorage.cardType() != CARD_NONE ? "OK" : "NONE");
       yield();
 
-      Serial.printf("Page: %d, Bright: %d%%\n", current_page + 1, current_brightness);
-      Serial.println("==================");
+      deckLink().printf("Page: %d, Bright: %d%%\n", current_page + 1, current_brightness);
+      deckLink().println("==================");
 
       update_activity();
     }
@@ -2514,7 +2565,7 @@ void loop() {
         int toPage = command.substring(third + 1, fourth).toInt();
         int toIdx = command.substring(fourth + 1).toInt();
 
-        Serial.printf("BTN_MOVE_REQ:%d:%d:%d:%d\n", fromPage, fromIdx, toPage, toIdx);
+        deckLink().printf("BTN_MOVE_REQ:%d:%d:%d:%d\n", fromPage, fromIdx, toPage, toIdx);
         // TODO: Implement full cross-page move when SD card page files are available
         update_activity();
       }
@@ -2546,7 +2597,7 @@ void loop() {
               draw_page(current_page);
             }
 
-            Serial.printf("BTN_CLEARED:%d:%d\n", page, idx);
+            deckLink().printf("BTN_CLEARED:%d:%d\n", page, idx);
           }
         }
         update_activity();
@@ -2568,7 +2619,7 @@ void loop() {
         if (page == current_page && idx >= 0 && idx < current_buttons.size()) {
           // Update goto target (stored in value field)
           current_buttons[idx].value = String(targetPage);
-          Serial.println("GOTO_UPDATED");
+          deckLink().println("GOTO_UPDATED");
         }
         update_activity();
       }
@@ -2597,9 +2648,9 @@ void loop() {
             draw_page(current_page);
           }
 
-          Serial.printf("PAGE_NAME_SET:%d:%s\n", page, name.c_str());
+          deckLink().printf("PAGE_NAME_SET:%d:%s\n", page, name.c_str());
         } else {
-          Serial.printf("PAGE_NAME_ERROR:%d:Invalid page index\n", page);
+          deckLink().printf("PAGE_NAME_ERROR:%d:Invalid page index\n", page);
         }
         update_activity();
       }
@@ -2621,7 +2672,7 @@ void loop() {
         // Redraw current page to show new title
         draw_page(current_page);
 
-        Serial.printf("DEVICE_NAME_SET:%s\n", name.c_str());
+        deckLink().printf("DEVICE_NAME_SET:%s\n", name.c_str());
         update_activity();
       }
     }
@@ -2664,10 +2715,10 @@ void loop() {
             // 4. If current page is affected, redraw completely
             if (page == current_page) {
               draw_page(current_page);
-              Serial.println("BTN_UPDATED_AND_PAGE_REDRAWN");
+              deckLink().println("BTN_UPDATED_AND_PAGE_REDRAWN");
             }
           } else {
-            Serial.println("ERR_BAD_JSON");
+            deckLink().println("ERR_BAD_JSON");
           }
         }
       }
@@ -2699,7 +2750,7 @@ void loop() {
         clock_initialized = true;
         last_clock_update_millis = millis();
 
-        Serial.printf("TIME_SET:%02d:%02d:%02d\n", current_hour, current_minute, current_second);
+        deckLink().printf("TIME_SET:%02d:%02d:%02d\n", current_hour, current_minute, current_second);
 
         // If sleeping, update clock display
         if (is_sleeping) {
@@ -2707,7 +2758,7 @@ void loop() {
           draw_sleep_clock();
         }
 
-        Serial.println("TIME_UPDATED");
+        deckLink().println("TIME_UPDATED");
         // Don't call update_activity() - we don't want time sync to wake device
       }
     }
@@ -2722,7 +2773,7 @@ void loop() {
         if (pageIdx >= 0 && pageIdx < (int)pages_arr.size()) {
           current_page = pageIdx;
           draw_page(current_page);
-          Serial.printf("PAGE_CHANGED:%d\n", current_page);
+          deckLink().printf("PAGE_CHANGED:%d\n", current_page);
         }
       }
     }
@@ -2745,12 +2796,12 @@ void loop() {
 
           // Save to SD card for persistence
           if (saveConfigToSD()) {
-            Serial.println("CONFIG_SAVED");
+            deckLink().println("CONFIG_SAVED");
           }
 
           // Redraw current page with new grid
           draw_page(current_page);
-          Serial.printf("GRID_CHANGED:%d:%d\n", cols, rows);
+          deckLink().printf("GRID_CHANGED:%d:%d\n", cols, rows);
         }
       }
     }
@@ -2759,9 +2810,9 @@ void loop() {
     // Format: SAVE_CONFIG
     if (command == "SAVE_CONFIG") {
       if (saveConfigToSD()) {
-        Serial.println("CONFIG_SAVED:OK");
+        deckLink().println("CONFIG_SAVED:OK");
       } else {
-        Serial.println("CONFIG_SAVED:FAIL");
+        deckLink().println("CONFIG_SAVED:FAIL");
       }
       update_activity();
     }
@@ -2771,15 +2822,17 @@ void loop() {
     if (command == "DUMP_CONFIG") {
       File file = deckStorage.open("/esp_config.json", FILE_READ);
       if (file) {
-        Serial.println("CONFIG_START");
+        deckLink().println("CONFIG_START");
+        uint8_t chunk[512];
         while (file.available()) {
-          Serial.write(file.read());
+          size_t n = file.read(chunk, sizeof(chunk));
+          if (!n || deckLink().write(chunk, n) != n) break;
         }
-        Serial.println();
-        Serial.println("CONFIG_END");
+        deckLink().println();
+        deckLink().println("CONFIG_END");
         file.close();
       } else {
-        Serial.println("CONFIG_ERROR:Cannot open file");
+        deckLink().println("CONFIG_ERROR:Cannot open file");
       }
       update_activity();
     }
@@ -2881,7 +2934,7 @@ void loop() {
           preferences.remove(prefKey);
 
           draw_single_button(current_touched_button_index);
-          Serial.printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, current_touched_button_index, counter.currentValue);
+          deckLink().printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, current_touched_button_index, counter.currentValue);
           long_press_triggered = true;
         }
         // Timer Reset İşlemi
@@ -2890,7 +2943,7 @@ void loop() {
           timer.state = TIMER_INACTIVE;
           timer.lastSeconds = timer.duration;
           draw_single_button(current_touched_button_index);
-          Serial.printf("TIMER_UPDATE:%d:%d:2:%d\n", current_page, current_touched_button_index, timer.duration);
+          deckLink().printf("TIMER_UPDATE:%d:%d:2:%d\n", current_page, current_touched_button_index, timer.duration);
           long_press_triggered = true;
         }
       }
@@ -2910,7 +2963,7 @@ void loop() {
               current_page = page_index;
               draw_page(current_page);
               // CRITICAL FIX: Notify app about page change so knob settings can be updated
-              Serial.printf("PAGE_CHANGED:%d\n", current_page);
+              deckLink().printf("PAGE_CHANGED:%d\n", current_page);
               // Reset touch state after page change
               last_touched_button_index = -1;
               was_touched = false;
@@ -2932,7 +2985,7 @@ void loop() {
               running_timers[timerKey] = timer;
 
               int currentDisplaySec = (timer.lastSeconds > 0) ? timer.lastSeconds : timer.duration;
-              Serial.printf("TIMER_UPDATE:%d:%d:1:%d\n", current_page, last_touched_button_index, currentDisplaySec);
+              deckLink().printf("TIMER_UPDATE:%d:%d:1:%d\n", current_page, last_touched_button_index, currentDisplaySec);
             } else {
               timer.state = TIMER_INACTIVE;
               unsigned long elapsed_sec = (millis() - timer.startTime) / 1000;
@@ -2943,7 +2996,7 @@ void loop() {
               running_timers.erase(timerKey);
 
               draw_single_button(last_touched_button_index);
-              Serial.printf("TIMER_UPDATE:%d:%d:0:%d\n", current_page, last_touched_button_index, timer.lastSeconds);
+              deckLink().printf("TIMER_UPDATE:%d:%d:0:%d\n", current_page, last_touched_button_index, timer.lastSeconds);
             }
           } else if (released_btn.action == "key" || released_btn.action == "text" || released_btn.action == "app" || released_btn.action == "script" || released_btn.action == "website" || released_btn.action == "media" || released_btn.action == "mouse" || released_btn.action == "sound" || released_btn.action == "multi") {
             send_pc_command(current_page, last_touched_button_index);
@@ -2962,7 +3015,7 @@ void loop() {
             preferences.putLong(prefKey, counter.currentValue);
 
             draw_single_button(last_touched_button_index);
-            Serial.printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, last_touched_button_index, counter.currentValue);
+            deckLink().printf("COUNTER_UPDATE:%d:%d:%ld\n", current_page, last_touched_button_index, counter.currentValue);
           }
         }
 
@@ -3007,7 +3060,7 @@ void loop() {
         unsigned long elapsed_ms = currentMillis - timer.startTime;
         long remaining = timer.duration - (elapsed_ms / 1000);
         if (remaining > 0) {
-          Serial.printf("TIMER_UPDATE:%d:%d:1:%ld\n", page, idx, remaining);
+          deckLink().printf("TIMER_UPDATE:%d:%d:1:%ld\n", page, idx, remaining);
         }
       }
     }

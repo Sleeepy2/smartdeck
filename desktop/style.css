@@ -91,13 +91,8 @@ body {
   max-width: 1400px;
   /* Increased width to fit wide screens */
   margin: 0 auto;
-  height: 100vh;
-  /* Full screen height */
+  height: var(--layout-height, 100vh);
   box-sizing: border-box;
-  
-  /* Responsive scaling */
-  transform-origin: top center;
-  transition: transform 0.1s ease;
 }
 
 /* style.css (~satır 249) */
@@ -3350,44 +3345,6 @@ img.icon-img {
 .page-settings-dialog select.text:focus {
     border-color: var(--accent);
     outline: none;
-}
-
-/* ============================================
-   RESPONSIVE SCALING
-   ============================================ */
-@media screen and (max-height: 700px) {
-    .layout {
-        transform: scale(0.85);
-        transform-origin: top center;
-    }
-}
-
-@media screen and (max-height: 600px) {
-    .layout {
-        transform: scale(0.75);
-        transform-origin: top center;
-    }
-}
-
-@media screen and (max-height: 500px) {
-    .layout {
-        transform: scale(0.65);
-        transform-origin: top center;
-    }
-}
-
-@media screen and (max-width: 1000px) {
-    .layout {
-        transform: scale(0.9);
-        transform-origin: top center;
-    }
-}
-
-@media screen and (max-width: 850px) {
-    .layout {
-        transform: scale(0.8);
-        transform-origin: top center;
-    }
 }
 
 /* ============================================
