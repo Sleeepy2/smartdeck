@@ -107,58 +107,9 @@ jobs:
           if-no-files-found: error
 
 
-  mac:
-    needs: firmware
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-      - uses: actions/download-artifact@v4
-        with:
-          name: SmartDeck-firmware
-          path: desktop/assets/firmware
-      - name: Build native Apple Silicon flasher
-        run: |
-          test "$(uname -m)" = arm64
-          python -m pip install esptool==4.8.1 pyinstaller==6.12.0 setuptools
-          printf 'import esptool\nesptool._main()\n' > "$RUNNER_TEMP/flash_entry.py"
-          python -m PyInstaller --onefile --collect-all esptool --collect-all reedsolo --name esptool --distpath desktop/assets/tools "$RUNNER_TEMP/flash_entry.py"
-          desktop/assets/tools/esptool version
-      - name: Build macOS application
-        working-directory: desktop
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: |
-          npm ci
-          npm run build -- --mac dir --arm64 --publish never
-          app='dist/mac-arm64/Smart Deck.app'
-          codesign --force --deep --sign - "$app"
-          codesign --verify --deep --strict "$app"
-          stage="$RUNNER_TEMP/SmartDeckDMG"
-          mkdir "$stage"
-          ditto "$app" "$stage/Smart Deck.app"
-          ln -s /Applications "$stage/Applications"
-          hdiutil create -quiet -volname SmartDeck -srcfolder "$stage" -format UDZO dist/SmartDeck-2.7.0-macOS-arm64.dmg
-          for delay in 3 5 10 20 30; do
-            sleep "$delay"
-            if hdiutil verify dist/SmartDeck-2.7.0-macOS-arm64.dmg; then exit 0; fi
-          done
-          exit 1
-      - name: Launch packaged editor and check firmware
-        run: node tools/smoke_windows.cjs 'desktop/dist/mac-arm64/Smart Deck.app/Contents/MacOS/Smart Deck'
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SmartDeck-macOS-arm64
-          path: desktop/dist/*.dmg
-          if-no-files-found: error
   release:
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.7.0]')
-    needs: [windows, mac]
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.7.1]')
+    needs: windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -167,18 +118,14 @@ jobs:
         with:
           name: SmartDeck-Windows-x64
           path: publish
-      - uses: actions/download-artifact@v4
-        with:
-          name: SmartDeck-macOS-arm64
-          path: publish
       - uses: actions/checkout@v4
         with:
           path: source
-      - name: Publish both tested builds
+      - name: Publish tested Windows build
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git -C source tag v2.7.0 "$GITHUB_SHA"
-          git -C source push origin refs/tags/v2.7.0
-          gh release create v2.7.0 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.7.0' --notes 'Adds JC8048W550 Wi-Fi pairing, wireless controls and uploads with USB fallback. Includes the desktop window sizing fix. Includes Windows x64 and ad-hoc signed, unnotarized macOS Apple Silicon packages.'
+          git -C source tag v2.7.1 "$GITHUB_SHA"
+          git -C source push origin refs/tags/v2.7.1
+          gh release create v2.7.1 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.7.1' --notes 'Adds a saved deck IPv4 address for Wi-Fi connections across subnets. Existing JC8048W550 firmware 4.2.0 and pairing remain compatible.'

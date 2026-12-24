@@ -1224,12 +1224,14 @@
 
   <dialog id="wifiPanel" aria-labelledby="wifiTitle">
     <div class="studio-head"><h2 id="wifiTitle">Deck Wi-Fi</h2><form method="dialog"><button>Close</button></form></div>
-    <p>Connect the JC8048W550 by USB to pair. Use a 2.4 GHz network on the same LAN as this PC.</p>
+    <p>Pair once over USB using a 2.4 GHz network. Already paired? Use Connect Wi-Fi below.</p>
     <form id="wifiForm" autocomplete="off">
       <label>Network name (SSID)<input id="wifiSsid" required maxlength="32"></label>
       <label>Network password<input id="wifiPassword" type="password" maxlength="64" autocomplete="new-password"></label>
       <button class="primary" id="wifiPair">Pair and restart deck</button>
     </form>
+    <label>Deck IPv4 address (optional)<input id="wifiAddress" placeholder="Automatic discovery" maxlength="15" autocomplete="off"></label>
+    <p>For a deck on another subnet, enter its IP and click Connect Wi-Fi to save it. Clear the field to use automatic discovery.</p>
     <p><output id="wifiStatus" role="status"></output></p>
     <div class="studio-actions">
       <button id="wifiConnect">Connect Wi-Fi</button>

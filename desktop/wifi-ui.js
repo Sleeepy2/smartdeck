@@ -1,6 +1,7 @@
 // Adapt the authenticated byte stream to the same reader/writer contract as Web Serial.
 class WifiDeckPort {
   wifi = true;
+  constructor(address) { this.address = address; }
   resetReader() {
     this.readable = new ReadableStream({
       start: controller => { this.controller = controller; },
@@ -12,7 +13,8 @@ class WifiDeckPort {
     this.writable = new WritableStream({ write: data => deckNetwork.send(data) });
     await deckNetwork.open(
       data => this.controller?.enqueue(new Uint8Array(data)),
-      () => this.controller?.error(new Error('Wi-Fi disconnected'))
+      () => this.controller?.error(new Error('Wi-Fi disconnected')),
+      this.address
     );
   }
   async close() {
@@ -31,6 +33,10 @@ window.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   let paired = false, pairing = false;
+  const address = el('#wifiAddress');
+  const addressKey = 'deckWifiAddress';
+  let target = localStorage.getItem(addressKey) || '';
+  address.value = target;
   const usb = () => connectedSerialPort && !connectedSerialPort.wifi;
   const capable = () => usb() && wifiCapablePorts.has(connectedSerialPort);
   function refresh() {
@@ -47,20 +53,30 @@ window.addEventListener('DOMContentLoaded', async () => {
       paired ? 'Paired. Connect over Wi-Fi or select a USB port.' : 'Select Use USB to get started.';
   }
   el('#wifiButton').onclick = () => { describe(); panel.showModal(); };
-  panel.onclose = () => { el('#wifiPassword').value = ''; };
+  panel.onclose = () => { el('#wifiPassword').value = ''; address.value = target; };
   async function search(manual = false) {
     if (!paired || pairing || selectingPort || isUploading || wifiPaused || connectedSerialPort) return;
+    if (!manual && address.value.trim() !== target) return;
     selectingPort = true;
     if (manual) status.textContent = 'Looking for your deck…';
     el('#wifiUsb').disabled = true;
     el('#wifiConnect').disabled = true;
     try {
-      if (await connectToDevice(new WifiDeckPort())) describe();
+      if (await connectToDevice(new WifiDeckPort(target))) describe();
+      else if (target) status.textContent = 'No paired deck responded at ' + target + '. Check its IP or pair again over USB.';
       else status.textContent = 'Deck unavailable. Check the network and password, or use USB.';
     } finally { selectingPort = false; refresh(); }
   }
   el('#wifiConnect').onclick = async () => {
     if (selectingPort || isUploading || pairing) return;
+    const ip = address.value.trim();
+    if (ip && (ip.split('.').length !== 4 ||
+        ip.split('.').some(part => !/^(0|[1-9]\d{0,2})$/.test(part) || Number(part) > 255))) {
+      status.textContent = 'Enter a valid IPv4 address or leave it blank for automatic discovery.';
+      return;
+    }
+    target = ip;
+    localStorage.setItem(addressKey, target);
     wifiPaused = false;
     if (usb()) await disconnectSerial();
     await search(true);
@@ -106,6 +122,10 @@ window.addEventListener('DOMContentLoaded', async () => {
         writer.releaseLock();
       }
       await deckNetwork.commit(forget);
+      if (forget) {
+        localStorage.removeItem(addressKey);
+        target = address.value = '';
+      }
       paired = !forget;
       wifiPaused = forget;
       if (connectedSerialPort === port) await disconnectSerial();

@@ -30,14 +30,14 @@ Turn an ESP32 touchscreen and a rotary dial into a shortcut deck for your editin
 
 ### JC8048W550 Wi-Fi (firmware 4.2.0)
 
-Use a desktop build and JC8048W550 firmware built from this revision. The board needs power and SmartDeck must be running on the PC. The PC can use Ethernet. Use a trusted LAN that allows broadcasts and direct device communication.
+Use a desktop build and JC8048W550 firmware built from this revision. The board needs power and SmartDeck must be running on the PC. The PC can use Ethernet. Use a trusted network that allows direct device communication.
 
 1. Flash the **JC8048W550** firmware via USB. Connect with the plug icon and select the deck's COM port.
 2. Open **Wi-Fi**, enter the 2.4 GHz network name and password, then choose **Pair and restart deck**. This replaces any previous pairing. The board saves these settings in its flash memory. The app stores a pairing key using Electron secure storage.
 3. Wait for **Wi-Fi** beside the connected device name. Test a button and the dial. You can now power the deck independently. The app searches again on startup and after a lost connection. Settings and icon uploads use the selected connection.
 4. For USB fallback, plug the deck back in, open **Wi-Fi → Use USB** and select its port. This pauses wireless reconnection until **Connect Wi-Fi** or the next app launch. Firmware installation still requires USB. To clear the network settings and pairing key, use **Forget pairing** while connected by USB.
 
-If discovery fails, check the credentials, guest network isolation, VPN routing and firewall settings. Discovery uses IPv4 broadcast on UDP 43851 and the PC connects to TCP 43851 on the deck. No internet service or router port forwarding is required. Re-pair over USB to change networks. Only one deck pairing is stored per desktop profile.
+If broadcast discovery fails or the deck is on another subnet, open **Wi-Fi**, enter the **Deck IPv4 address** from your router and click **Connect Wi-Fi**. The app remembers the address. Clear it and reconnect to restore automatic discovery. Discovery uses IPv4 broadcast on UDP 43851 and the PC connects to TCP 43851 on the deck. No internet service or router port forwarding is required. Re-pair over USB to change networks. Only one deck pairing is stored per desktop profile.
 
 <details>
 <summary>Set up timeline jog, OBS feedback and device diagnostics</summary>

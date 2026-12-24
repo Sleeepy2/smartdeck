@@ -106,7 +106,8 @@ async function testUi() {
     if (!controls.has(name)) controls.set(name, { value: '' });
     return controls.get(name);
   };
-  let init, tick, incoming, lost, saved, written;
+  let init, tick, incoming, lost, saved, written, destination;
+  const storage = new Map();
   const usb = { writable: { getWriter: () => ({
     write: bytes => { written = Buffer.from(bytes).toString(); vm.runInContext('wifiReply(true)', ctx); },
     releaseLock() {}
@@ -115,7 +116,7 @@ async function testUi() {
     paired: async () => false,
     prepare: async () => 'a'.repeat(64),
     commit: async forget => { saved = !forget; },
-    open: async (receive, disconnect) => { incoming = receive; lost = disconnect; },
+    open: async (receive, disconnect, ip) => { incoming = receive; lost = disconnect; destination = ip; },
     close() {}
   };
   const ctx = vm.createContext({
@@ -123,6 +124,7 @@ async function testUi() {
     deckNetwork, el, wifiCapablePorts: new WeakSet([usb]), connectedSerialPort: usb, selectingPort: false, isUploading: false,
     setInterval: fn => { tick = fn; }, setTimeout, clearTimeout, TextEncoder,
     ReadableStream, WritableStream, Uint8Array,
+    localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     disconnectSerial: async () => { ctx.connectedSerialPort = null; },
     chooseDeckPort: async () => { ctx.connectedSerialPort = usb; },
     connectToDevice: async port => { await port.open(); ctx.connectedSerialPort = port; return true; }
@@ -151,6 +153,22 @@ async function testUi() {
   assert.equal(ctx.connectedSerialPort, usb);
   tick();
   assert.equal(ctx.connectedSerialPort, usb);
+  el('#wifiAddress').value = '192.168.40.300';
+  await el('#wifiConnect').onclick();
+  assert.equal(ctx.connectedSerialPort, usb);
+  el('#wifiAddress').value = '192.168.40.76';
+  await el('#wifiConnect').onclick();
+  assert.equal(destination, '192.168.40.76');
+  assert.equal(storage.get('deckWifiAddress'), destination);
+  ctx.connectedSerialPort = null;
+  destination = null;
+  tick();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(destination, '192.168.40.76');
+  await el('#wifiUsb').onclick();
+  el('#wifiAddress').value = '';
+  await el('#wifiConnect').onclick();
+  assert.equal(destination, '');
 }
 module.exports = async () => { await testSession(); await testUi(); await testLoopback(); };
 if (require.main === module) module.exports().then(() => console.log('Wi-Fi tests passed'));

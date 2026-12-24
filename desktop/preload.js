@@ -52,10 +52,11 @@ try {
       else await keyStore('save', pendingKey);
       pendingKey = null;
     },
-    open: async (receive, lost) => {
+    open: async (receive, lost, address) => {
+      if (address && !require('node:net').isIPv4(address)) throw new Error('Invalid deck IPv4 address');
       const key = await keyStore('load');
       if (!key) throw new Error('Pair over USB first');
-      wifiSession = await wifi.connect(Buffer.from(key, 'hex'), receive, lost);
+      wifiSession = await wifi.connect(Buffer.from(key, 'hex'), receive, lost, address || undefined);
     },
     send: bytes => wifiSession.send(bytes),
     close: () => wifiSession?.close()
