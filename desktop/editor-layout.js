@@ -14,7 +14,7 @@ new MutationObserver(refreshIconCaption).observe(q('editor'),{attributes:true,at
 function positionThemePanel(){const panel=q('themesPanel');if(!panel)return;const r=q('themesBtn').getBoundingClientRect(),scale=panel.getBoundingClientRect().width/panel.offsetWidth||1;panel.classList.add('anchored');panel.style.left=Math.max(8,Math.min(innerWidth-panel.offsetWidth*scale-8,r.right-panel.offsetWidth*scale))/scale+'px';panel.style.top=(r.bottom+6)/scale+'px';panel.style.maxHeight=Math.max(96,(innerHeight-r.bottom-14)/scale)+'px'}
 function groupSettings(dialog){
  const editor=dialog.querySelector('.editor'),labels=[...editor.querySelectorAll(':scope > label')],nav=document.createElement('nav'),body=document.createElement('div');nav.className='pref-nav';body.className='pref-body';labels[0].before(nav,body);
- const categories={'General':['startupLabel','windowBehavior','language'],'Device':['sounds','screen'],'Weather':['weatherSettings'],'Developer':['developer'],'About':['about']};
+ const categories={'General':['startupLabel','windowBehavior','language'],'Device':['sounds','screen'],'Screensaver':['screensaver'],'Weather':['weatherSettings'],'Developer':['developer'],'About':['about']};
  const pairs=labels.map(label=>{const box=label.nextElementSibling;body.append(label,box);return [label.dataset.i18n.split('.').pop(),label,box]});
  function show(name){for(const [id,label,box] of pairs)label.hidden=box.hidden=!categories[name].includes(id);for(const b of nav.children)b.setAttribute('aria-pressed',String(b.textContent===name));body.scrollTop=0}
  for(const name of Object.keys(categories)){const b=document.createElement('button');b.type='button';b.textContent=name;b.onclick=()=>show(name);nav.append(b)}show('General');

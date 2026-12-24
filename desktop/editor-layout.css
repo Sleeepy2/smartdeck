@@ -15,3 +15,16 @@
 #wifiPanel p{line-height:1.5;color:#ccc}
 #wifiPanel .studio-actions{flex-wrap:wrap}
 #wifiButton{white-space:nowrap;padding:5px 10px}
+
+#screenStyle .screen-split {display:grid;grid-template-columns:1.15fr 1fr;gap:24px;margin-bottom:14px}
+#screenStyle canvas {width:100%;display:block;border-radius:10px;outline:1px solid #414146}
+#screenStyle p,#screenStyle [role=status] {font-size:13px;color:#bdbdc6;line-height:1.45}
+#screenStyle .screen-split label,#screenStyle .screen-split>div>div {display:flex;align-items:center;gap:10px;min-height:38px;margin:0;color:var(--text);font-size:14px}
+#screenStyle select,#screenStyle input[type=color] {margin-left:auto}
+#screenStyle select {max-width:65%;padding:6px 10px}
+#screenStyle input[type=color] {width:58px;height:32px;padding:2px;border-radius:6px;cursor:pointer}
+#screenStyle input[type=range] {min-width:60px;width:auto;flex:1}
+#screenStyle input[type=checkbox] {width:16px;height:16px;accent-color:var(--accent)}
+#screenStyle output {width:45px;text-align:right}
+#screenStyle .studio-actions {border-top:1px solid var(--border);padding-top:12px}
+@media(max-width:720px){#screenStyle .screen-split{grid-template-columns:1fr}}

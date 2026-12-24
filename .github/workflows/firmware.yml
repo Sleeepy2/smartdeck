@@ -9,6 +9,9 @@ on:
       - 'tools/smoke_windows.cjs'
       - 'tools/test_studio.cjs'
       - 'tools/test_wifi.cjs'
+      - 'tools/test_screensaver.cjs'
+      - 'tools/test_screen_style.cpp'
+      - 'tools/clock_faces.cjs'
       - '.github/workflows/firmware.yml'
 permissions:
   contents: read
@@ -20,6 +23,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - name: Check display settings, clock bounds and calendar
+        run: |
+          g++ -std=c++11 tools/test_screen_style.cpp -o "$RUNNER_TEMP/check-screen"
+          "$RUNNER_TEMP/check-screen"
       - name: Reuse verified firmware if all inputs match
         id: catalog
         env:
@@ -89,6 +96,8 @@ jobs:
         run: node tools/test_studio.cjs
       - name: Test deck Wi-Fi and USB fallback
         run: node tools/test_wifi.cjs
+      - name: Check screensaver preview and firmware glyphs
+        run: node tools/clock_faces.cjs --check && node tools/test_screensaver.cjs
       - name: Build Windows installer
         working-directory: desktop
         run: |
@@ -108,7 +117,7 @@ jobs:
 
 
   release:
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.7.1]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.8.0]')
     needs: windows
     runs-on: ubuntu-latest
     permissions:
@@ -126,6 +135,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git -C source tag v2.7.1 "$GITHUB_SHA"
-          git -C source push origin refs/tags/v2.7.1
-          gh release create v2.7.1 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.7.1' --notes 'Adds a saved deck IPv4 address for Wi-Fi connections across subnets. Existing JC8048W550 firmware 4.2.0 and pairing remain compatible.'
+          git -C source tag v2.8.0 "$GITHUB_SHA"
+          git -C source push origin refs/tags/v2.8.0
+          gh release create v2.8.0 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.8.0' --notes 'Adds screensaver fonts, colours, date and weather controls, plus separate deck title and page name switches. Install firmware 4.3.0 over USB for the new display options.'

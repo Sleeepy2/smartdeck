@@ -28,7 +28,17 @@ Turn an ESP32 touchscreen and a rotary dial into a shortcut deck for your editin
 3. Click the plug icon beside the connection status and select the port for your SmartDeck. Click it again to disconnect. Other serial ports stay available for your tools. If the connected firmware is older or does not report its version, the connection bar shows the bundled version. Choose **Install Firmware** and select your exact display model to update.
 4. Open a starter page, configure a key and upload the layout over USB. If you already have a deck, **Presets → Add studio pages** appends the three starter pages to your existing layout.
 
-### JC8048W550 Wi-Fi (firmware 4.2.0)
+### Screensaver and deck labels (desktop 2.8.0, firmware 4.3.0)
+
+Install firmware **4.3.0** over USB once. Under **Settings → Device**, turn on **Screen Sleep (Dim)** and choose an inactivity time. Deep sleep switches the display off entirely.
+
+Open **Settings → Screensaver** to preview the clock style, size, 12/24-hour format, background, date and weather text colours. The clock and date use the PC's local time when the deck connects. Set a city under **Weather** for real conditions. The preview uses sample weather until data arrives.
+
+Under **Deck pages**, uncheck **Show deck title** or **Show page name** independently. These switches apply across all pages, including when screen sleep is disabled. Page names and editor tabs are preserved.
+
+Choose **Apply** or **Done** to save. Changes sync over USB or Wi-Fi and persist on the deck. Offline changes sync on the next connection.
+
+### JC8048W550 Wi-Fi (firmware 4.2.0 or newer)
 
 Use a desktop build and JC8048W550 firmware built from this revision. The board needs power and SmartDeck must be running on the PC. The PC can use Ethernet. Use a trusted network that allows direct device communication.
 

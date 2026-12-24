@@ -2088,6 +2088,13 @@ function executeButtonAction(pageIdx, btnIdx) {
 // SERIAL MESSAGE HANDLER
 // ============================================
 function handleSerialMessage(line) {
+    if (['DISPLAY_SAVED', 'DISPLAY_INVALID', 'DISPLAY_SAVE_FAILED'].includes(line)) {
+        const status = document.querySelector('#screenStyle [role=status]');
+        if (status?.textContent === 'Sending to deck…') {
+            status.textContent = line === 'DISPLAY_SAVED' ? 'Saved on deck.' : 'Could not save on deck. Try Apply again.';
+        }
+        return;
+    }
     if (line === 'WIFI_SAVED' || line === 'WIFI_ERROR') {
         if (!connectedSerialPort?.wifi) wifiReply?.(line === 'WIFI_SAVED');
         return;
@@ -3611,6 +3618,7 @@ async function sendWeatherToDevice() {
         }
         
         const city = toAsciiForEsp(cfg.weather?.city || '');
+        screensaver.setWeather({ temp: weather.temp, city: cfg.weather?.city, fahrenheit: !isCelsius, description });
         const cmd = `WEATHER:${weather.temp}:${weather.code}:${weather.isDay ? 1 : 0}:${isCelsius}:${description}:${city}`;
         sendSerialCommand(cmd);
         console.log('[Weather] Sent to device:', cmd);
@@ -4366,13 +4374,15 @@ function syncTimeWithDevice() {
     const hours = now.getHours();
     const minutes = now.getMinutes();
     const seconds = now.getSeconds();
-    const cmd = `SET_TIME:${hours}:${minutes}:${seconds}`;
+    const date = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+    const cmd = `SET_TIME:${hours}:${minutes}:${seconds}:${date}`;
     sendSerialCommand(cmd);
 }
 
 // Sync sleep settings with ESP32 (called on connection)
 function syncSleepSettingsWithDevice() {
     if (!cfg || !cfg.deviceSettings) return;
+    screensaver.sync();
 
     const isOn = cfg.deviceSettings.sleepEnabled || false;
     const mins = cfg.deviceSettings.sleepMinutes || 5;
@@ -5920,6 +5930,7 @@ async function importSettingsFile(file) {
         const backup = parseSettingsBackup(await file.text());
         backup.currentPage = 0;
         cfg = ensureDefaults(backup);
+        screensaver.sync();
         applyDeviceProfile(cfg.device.resolution);
         applyTheme();
         updateIconStatusIndicator();
@@ -6344,6 +6355,8 @@ async function openSettings() {
                     </div>
                 </div>
 
+                ${screensaver.html}
+
                 <!-- Weather Settings - Ayrı Kutu -->
                 <label style="font-size: 12px; color: var(--muted); font-weight: 600; display: block; margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.5px;" data-i18n="settings.weatherSettings">Weather Settings</label>
                 <div class="group-box" id="weatherSettingsWrapper" style="margin-bottom: 20px;">
@@ -6530,6 +6543,7 @@ async function openSettings() {
     const notifSoundInput = el('#customNotificationSoundInput', dialog);
     if (cfg.appSettings && cfg.appSettings.customNotificationSound) notifSoundInput.value = cfg.appSettings.customNotificationSound;
 
+    const saveDisplayChanges = screensaver.mount(dialog);
     const brRange = el('#screenBrightnessRange', dialog);
     const brLabel = el('#brightnessValueLabel', dialog);
     const sleepToggle = el('#screenSleepToggle', dialog);
@@ -6831,7 +6845,7 @@ async function openSettings() {
     // Artık özel bir closeDialog fonksiyonuna ihtiyacımız yok.
     // Doğrudan dialog.close() çağırıyoruz. 
     // Yukarıdaki 'close' event listener işi halledecek.
-    el('#settingsOkBtn', dialog).onclick = () => dialog.close();
+    el('#settingsOkBtn', dialog).onclick = () => { saveDisplayChanges(); dialog.close(); };
     el('#settingsCloseX', dialog).onclick = () => dialog.close();
 
     dialog.showModal();
@@ -7143,6 +7157,7 @@ function renderPageBar() {
     const bar = el('#pagebar'); bar.innerHTML = '';
 
     // To update page name in bottom bar of web interface
+    screensaver.labels(cfg.deviceSettings?.display);
     const webPageNameEl = el('#web-page-name');
 
     // ----- LANGUAGE CHANGE HERE -----

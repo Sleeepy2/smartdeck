@@ -296,6 +296,8 @@ void set_brightness(int percent) {
 #endif
 }
 
+#include "screen_style.h"
+
 // Forward declarations for sleep screen functions
 void drawWeatherIcon(int x, int y, const uint16_t* icon);
 const char* getWeatherDescription(int code);
@@ -449,7 +451,6 @@ void check_sleep_mode() {
 #endif
 
     // Clear screen and draw clock
-    gfx->fillScreen(BLACK);
     draw_sleep_clock();
   }
 }
@@ -657,100 +658,46 @@ uint8_t sin8(uint8_t theta) {
 
 
 void draw_sleep_clock() {
-  // Clear screen to prevent text overlap
-  gfx->fillScreen(BLACK);
-
-  // Vertical offset - move everything 15px up
-  const int vertical_offset = -15;
-
-  char timeStr[6];
-  snprintf(timeStr, sizeof(timeStr), "%02d:%02d", current_hour, current_minute);
-
-  // Large centered clock
-  gfx->setTextSize(20);
-  gfx->setTextColor(0xFFFF);  // WHITE
-
-  int16_t x1, y1;
-  uint16_t w, h;
-  gfx->getTextBounds(timeStr, 0, 0, &x1, &y1, &w, &h);
-
-  int cx = (screenWidth - w) / 2;
-  int cy = (screenHeight - h) / 2 + vertical_offset;  // Moved up
-
-  // --- Draw City Name Above Clock ---
-  if (weather_city[0] != '\0') {
-    gfx->setTextSize(3);        // Bigger city text (was 2)
-    gfx->setTextColor(0xFFFF);  // WHITE (same as clock)
-
-    int16_t cx1, cy1;
-    uint16_t cw, ch;
-    gfx->getTextBounds(weather_city, 0, 0, &cx1, &cy1, &cw, &ch);
-
-    int city_x = (screenWidth - cw) / 2;
-    int city_y = cy - ch - 20;  // 20px gap above clock
-
-    gfx->setCursor(city_x, city_y);
-    gfx->print(weather_city);
+  if (is_deep_sleeping) return;
+  gfx->fillScreen(screenStyle.background);
+  bool weather = screenStyle.has(ScreenStyle::Weather) && weather_available;
+  bool date = screenStyle.has(ScreenStyle::Date) && deckYear;
+  bool city = weather && weather_city[0];
+  int labelSize = screenHeight >= 400 ? 3 : 2;
+  int row = labelSize * 8 + 10;
+  int above = (int(date) + int(city)) * row;
+  int below = weather ? 92 : 0;
+  int height = deckClockHeight(above + below);
+  int top = (int(screenHeight) - above - below - height) / 2;
+  if (city) {
+    sleepText(weather_city, top, labelSize, screenStyle.weatherColor);
+    top += row;
   }
-
-  // Draw clock
-  gfx->setTextSize(20);
-  gfx->setTextColor(0xFFFF);  // WHITE
-  gfx->setCursor(cx, cy);
-  gfx->print(timeStr);
-
-  // --- Draw Weather Info Below Clock ---
-  if (weather_available) {
-    // Weather layout: [ICON 48x48] [TEMP] [UNIT_ICON 48x48]
-    // Below that: weather description text
-
-    int weather_y = cy + h + 25;  // 25px below clock
-
-    // Calculate temp string width
-    char tempStr[8];
-    snprintf(tempStr, sizeof(tempStr), "%d", weather_temp);
-
-    gfx->setTextSize(6);  // Large temperature text
-    int16_t tx1, ty1;
-    uint16_t tw, th;
-    gfx->getTextBounds(tempStr, 0, 0, &tx1, &ty1, &tw, &th);
-
-    // Total width: weather_icon(48) + gap(10) + temp_text + gap(5) + unit_icon(48)
-    int total_width = 48 + 10 + tw + 5 + 48;
-    int start_x = (screenWidth - total_width) / 2;
-
-    // Draw weather icon
-    const uint16_t* weatherIcon = getWeatherIcon(weather_code, weather_is_day ? 1 : 0);
-    int icon_y = weather_y + (th - 48) / 2;  // Vertically center icon with text
-    drawWeatherIcon(start_x, icon_y, weatherIcon);
-
-    // Draw temperature
-    gfx->setTextColor(0xFFFF);  // WHITE
-    gfx->setCursor(start_x + 48 + 10, weather_y);
-    gfx->print(tempStr);
-
-    // Draw unit icon (°C or °F)
-    const uint16_t* unitIcon = getTempUnitIcon(weather_is_celsius ? 1 : 0);
-    drawWeatherIcon(start_x + 48 + 10 + tw + 5, icon_y, unitIcon);
-
-    // --- Draw Weather Description ---
-    // Use description from app (translated), fallback to English if empty
-    const char* desc = (weather_description[0] != '\0') ? weather_description : getWeatherDescription(weather_code);
-    gfx->setTextSize(2);
-    gfx->setTextColor(0xB596);  // Light gray
-
-    int16_t dx1, dy1;
-    uint16_t dw, dh;
-    gfx->getTextBounds(desc, 0, 0, &dx1, &dy1, &dw, &dh);
-
-    int desc_x = (screenWidth - dw) / 2;
-    int desc_y = weather_y + th + 15;  // 15px below weather icons
-
-    gfx->setCursor(desc_x, desc_y);
-    gfx->print(desc);
+  if (date) {
+    static const char *months[] = {"Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"};
+    char text[16];
+    snprintf(text, sizeof(text), "%02d %s %04d", deckDay, months[deckMonth-1], deckYear);
+    sleepText(text, top, labelSize, screenStyle.dateColor);
+    top += row;
   }
-
-  gfx->setTextSize(2);  // Reset
+  drawDeckClock(top, height);
+  if (weather) {
+    int y = top + height + 12;
+    char temp[12];
+    snprintf(temp, sizeof(temp), "%d", weather_temp);
+    int scale = min(6, (int(screenWidth) - 112) / int(strlen(temp) * 6));
+    int width = strlen(temp) * 6 * scale;
+    int x = (int(screenWidth) - 112 - width) / 2;
+    drawWeatherIcon(x, y, getWeatherIcon(weather_code, weather_is_day ? 1 : 0));
+    gfx->setTextSize(scale);
+    gfx->setTextColor(screenStyle.weatherColor);
+    gfx->setCursor(x + 56, y + 24 - scale * 4);
+    gfx->print(temp);
+    drawWeatherIcon(x + 64 + width, y, getTempUnitIcon(weather_is_celsius ? 1 : 0));
+    sleepText(weather_description[0] ? weather_description : getWeatherDescription(weather_code),
+              y + 58, 2, screenStyle.weatherColor);
+  }
+  gfx->setTextSize(2);
 }
 
 // Get weather description from WMO code
@@ -1566,7 +1513,7 @@ void draw_page(int page_index) {
   // Center title vertically (within 50px header area)
   int header_center_y = (50 / 2) - 15;
   gfx->setCursor((screenWidth - tw) / 2, header_center_y + (th / 2));
-  gfx->print(title_text);
+  if (screenStyle.has(ScreenStyle::Title)) gfx->print(title_text);
 
   // NOTE: The line between (drawFastHLine) was removed from here.
 
@@ -1765,7 +1712,7 @@ void draw_page(int page_index) {
   gfx->setTextColor(theme_text_color_rgb565);
   gfx->getTextBounds(page_name_text, 0, 0, &tx, &ty, &tw, &th);
   gfx->setCursor((screenWidth - tw) / 2, footer_y);
-  gfx->print(page_name_text);
+  if (screenStyle.has(ScreenStyle::Page)) gfx->print(page_name_text);
 
   gfx->setTextSize(2);
 }
@@ -1824,6 +1771,8 @@ void setup() {
   // Load Preferences (Namespace: "deck_prefs")
   preferences.begin("deck_prefs", false);  // false = read/write
   // Load Knob Color Settings
+  savedDisplay = preferences.getString("display_v1", "");
+  screenStyle.load(savedDisplay);
   knob_r = preferences.getInt("k_r", 255);
   knob_g = preferences.getInt("k_g", 255);
   knob_b = preferences.getInt("k_b", 255);
@@ -1983,6 +1932,7 @@ void loop() {
         current_hour++;
         if (current_hour >= 24) {
           current_hour = 0;
+          nextDeckDay();
         }
       }
       // Update sleep clock if minute changed
@@ -2137,6 +2087,23 @@ void loop() {
     if (command.length() > 0) {
 
       // --- Parlaklık ---
+      if (command.startsWith("SET_DISPLAY:")) {
+        String value = command.substring(12);
+        ScreenStyle next;
+        if (!next.load(value)) {
+          deckLink().println("DISPLAY_INVALID");
+        } else if (value != savedDisplay && !preferences.putString("display_v1", value)) {
+          deckLink().println("DISPLAY_SAVE_FAILED");
+        } else {
+          bool labelsChanged = (screenStyle.flags ^ next.flags) & (ScreenStyle::Title | ScreenStyle::Page);
+          screenStyle = next;
+          savedDisplay = value;
+          if (is_sleeping) draw_sleep_clock();
+          else if (labelsChanged) draw_page(current_page);
+          deckLink().println("DISPLAY_SAVED");
+        }
+        return;
+      }
       if (command.startsWith("SET_BRIGHTNESS:")) {
         int val = command.substring(15).toInt();
         set_brightness(val);
@@ -2725,7 +2692,7 @@ void loop() {
     }
 
     // --- NEW: SET_TIME - Set current time for sleep clock ---
-    // Format: SET_TIME:HH:MM or SET_TIME:HH:MM:SS
+    // Format: SET_TIME:HH:MM or SET_TIME:HH:MM:SS[:YYYYMMDD]
     if (command.startsWith("SET_TIME:")) {
       int first = command.indexOf(':');
       int second = command.indexOf(':', first + 1);
@@ -2736,6 +2703,8 @@ void loop() {
         if (third > 0) {
           current_minute = command.substring(second + 1, third).toInt();
           current_second = command.substring(third + 1).toInt();
+          int fourth = command.indexOf(':', third + 1);
+          if (fourth > 0) setDeckDate(command.substring(fourth + 1).toInt());
         } else {
           current_minute = command.substring(second + 1).toInt();
           current_second = 0;
@@ -2754,7 +2723,6 @@ void loop() {
 
         // If sleeping, update clock display
         if (is_sleeping) {
-          gfx->fillScreen(BLACK);
           draw_sleep_clock();
         }
 
