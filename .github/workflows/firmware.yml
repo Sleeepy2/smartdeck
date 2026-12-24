@@ -74,7 +74,8 @@ jobs:
         shell: pwsh
         run: |
           $stage = Join-Path $env:RUNNER_TEMP helpers
-          gh release download v2.5.1 --pattern '*.exe' --dir $stage
+          # Forks do not inherit the upstream release assets.
+          gh release download v2.5.1 --repo ozancs/smartdeck --pattern '*.exe' --dir $stage
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Get-ChildItem $stage -Filter '*.exe' | Select-Object -First 1
           7z x $installer.FullName "-o$stage/unpacked" -y | Out-Null
@@ -142,10 +143,10 @@ jobs:
           mkdir "$stage"
           ditto "$app" "$stage/Smart Deck.app"
           ln -s /Applications "$stage/Applications"
-          hdiutil create -quiet -volname SmartDeck -srcfolder "$stage" -format UDZO dist/SmartDeck-2.6.6-macOS-arm64.dmg
+          hdiutil create -quiet -volname SmartDeck -srcfolder "$stage" -format UDZO dist/SmartDeck-2.7.0-macOS-arm64.dmg
           for delay in 3 5 10 20 30; do
             sleep "$delay"
-            if hdiutil verify dist/SmartDeck-2.6.6-macOS-arm64.dmg; then exit 0; fi
+            if hdiutil verify dist/SmartDeck-2.7.0-macOS-arm64.dmg; then exit 0; fi
           done
           exit 1
       - name: Launch packaged editor and check firmware
@@ -156,7 +157,7 @@ jobs:
           path: desktop/dist/*.dmg
           if-no-files-found: error
   release:
-    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.6.6]')
+    if: github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '[release v2.7.0]')
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
@@ -178,6 +179,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          git -C source tag v2.6.6 "$GITHUB_SHA"
-          git -C source push origin refs/tags/v2.6.6
-          gh release create v2.6.6 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.6.6' --notes 'Updated deck editor, Studio, Settings and offline preset icons. Fixed scroll shortcuts on macOS and Windows mute presets. Includes Windows x64 and ad-hoc signed, unnotarized macOS Apple Silicon packages.'
+          git -C source tag v2.7.0 "$GITHUB_SHA"
+          git -C source push origin refs/tags/v2.7.0
+          gh release create v2.7.0 --verify-tag source/desktop/integrations/SmartDeck-Jog.jsx publish/* --target "$GITHUB_SHA" --title 'SmartDeck 2.7.0' --notes 'Adds JC8048W550 Wi-Fi pairing, wireless controls and uploads with USB fallback. Includes the desktop window sizing fix. Includes Windows x64 and ad-hoc signed, unnotarized macOS Apple Silicon packages.'

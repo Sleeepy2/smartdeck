@@ -1,6 +1,6 @@
 {
   "name": "smartdeck",
-  "version": "2.6.6",
+  "version": "2.7.0",
   "description": "Ozan's Smart Deck.",
   "main": "main.js",
   "scripts": {
@@ -10,7 +10,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ozancs/smartdeck.git"
+    "url": "https://github.com/Sleeepy2/smartdeck.git"
   },
   "keywords": [],
   "author": "Ozan Sahin",
@@ -24,7 +24,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "ozancs",
+        "owner": "Sleeepy2",
         "repo": "smartdeck"
       }
     ],

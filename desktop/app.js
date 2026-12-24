@@ -6482,7 +6482,7 @@ async function openSettings() {
         checkBtn.textContent = "Checking...";
         resultArea.style.display = 'none';
         try {
-            const response = await fetch('https://api.github.com/repos/ozancs/smartdeck/releases/latest');
+            const response = await fetch('https://api.github.com/repos/Sleeepy2/smartdeck/releases/latest');
             if (!response.ok) throw new Error("Network error");
             const data = await response.json();
             const remoteTag = data.tag_name;
@@ -7623,7 +7623,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 updateBtn.onclick = () => {
                     // Tarayıcıda açar
                     if (window.electronAPI.shell) {
-                        window.electronAPI.shell.openExternal('https://github.com/ozancs/smartdeck/releases/latest');
+                        window.electronAPI.shell.openExternal('https://github.com/Sleeepy2/smartdeck/releases/latest');
                     }
                 };
             }
